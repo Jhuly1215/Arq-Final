@@ -1,4 +1,10 @@
 import type { Assignment, Submission, AuditLog, LmsExportData } from "./types"
+import {
+  executeCode,
+  mapExecutionResultsToTestResults,
+  calculateGrade,
+  mapExecutionStatusToSubmissionStatus,
+} from "./api-execution"
 
 // Mock Data Storage
 const mockAssignments: Assignment[] = [
@@ -17,30 +23,27 @@ const mockAssignments: Assignment[] = [
       { id: "3", name: "Código limpio", weight: 15 },
     ],
     tests: [
-      { id: "t1", name: "Test básico", input: "10", expectedOutput: "[2, 3, 5, 7]" },
-      {
-        id: "t2",
-        name: "Test grande",
-        input: "50",
-        expectedOutput: "[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]",
-      },
+      { id: "t1", name: "Test básico", input: "10", expectedOutput: "2 3 5 7" },
+      { id: "t2", name: "Test grande", input: "20", expectedOutput: "2 3 5 7 11 13 17 19" },
     ],
   },
   {
     id: "2",
-    title: "Análisis de Dados",
-    description: "Procesa datos de ventas y genera reportes",
-    course: "Data Science",
+    title: "Suma de dos números",
+    description: "Lee dos números y devuelve su suma",
+    course: "Programación Básica",
     dueDate: "2024-12-20",
     dueTime: "18:00",
     status: "active",
     createdBy: "prof1",
     criteria: [
-      { id: "3", name: "Análisis correcto", weight: 50 },
-      { id: "4", name: "Visualizaciones", weight: 30 },
-      { id: "5", name: "Documentación", weight: 20 },
+      { id: "3", name: "Funcionalidad correcta", weight: 70 },
+      { id: "4", name: "Manejo de entrada", weight: 30 },
     ],
-    tests: [],
+    tests: [
+      { id: "t3", name: "Test suma simple", input: "5 7", expectedOutput: "12" },
+      { id: "t4", name: "Test suma negativos", input: "-3 8", expectedOutput: "5" },
+    ],
   },
   {
     id: "3",
@@ -55,71 +58,12 @@ const mockAssignments: Assignment[] = [
       { id: "6", name: "Stack correcto", weight: 50 },
       { id: "7", name: "Queue correcto", weight: 50 },
     ],
-    tests: [{ id: "t3", name: "Test Stack Push/Pop", input: "push:1,pop", expectedOutput: "1" }],
+    tests: [{ id: "t5", name: "Test Stack Push/Pop", input: "push:1,pop", expectedOutput: "1" }],
   },
 ]
 
-const mockSubmissions: Submission[] = [
-  {
-    id: "sub1",
-    assignmentId: "1",
-    studentId: "std1",
-    studentName: "Juan García",
-    code: "def primes(n):\n  result = []\n  for num in range(2, n):\n    is_prime = True\n    for i in range(2, int(num**0.5) + 1):\n      if num % i == 0:\n        is_prime = False\n        break\n    if is_prime:\n      result.append(num)\n  return result",
-    language: "python",
-    submittedAt: "2024-12-14T10:30:00",
-    attemptNumber: 1,
-    status: "passed",
-    grade: 92,
-    testResults: [
-      { testId: "t1", testName: "Test básico", passed: true, executionTime: 0.002, message: "Passed" },
-      { testId: "t2", testName: "Test grande", passed: true, executionTime: 0.005, message: "Passed" },
-    ],
-    plagiarismPercentage: 5,
-  },
-  {
-    id: "sub2",
-    assignmentId: "1",
-    studentId: "std2",
-    studentName: "María López",
-    code: "def primes(n):\n  result = []\n  for num in range(2, n):\n    is_prime = True\n    for i in range(2, int(num**0.5) + 1):\n      if num % i == 0:\n        is_prime = False\n        break\n    if is_prime:\n      result.append(num)\n  return result",
-    language: "python",
-    submittedAt: "2024-12-13T14:15:00",
-    attemptNumber: 2,
-    status: "passed",
-    grade: 88,
-    testResults: [
-      { testId: "t1", testName: "Test básico", passed: true, executionTime: 0.003, message: "Passed" },
-      { testId: "t2", testName: "Test grande", passed: true, executionTime: 0.006, message: "Passed" },
-    ],
-    plagiarismPercentage: 89,
-    plagiarismDetails: [
-      {
-        id: "p1",
-        matchingSubmissionId: "sub1",
-        matchingStudent: "Juan García",
-        percentage: 89,
-      },
-    ],
-  },
-  {
-    id: "sub3",
-    assignmentId: "1",
-    studentId: "std3",
-    studentName: "Carlos Rodríguez",
-    code: "def primes(n):\n  return [x for x in range(2, n) if all(x % y != 0 for y in range(2, int(x**0.5) + 1))]",
-    language: "python",
-    submittedAt: "2024-12-12T09:00:00",
-    attemptNumber: 1,
-    status: "failed",
-    grade: 45,
-    testResults: [
-      { testId: "t1", testName: "Test básico", passed: true, executionTime: 0.001, message: "Passed" },
-      { testId: "t2", testName: "Test grande", passed: false, executionTime: 2.5, message: "Timeout exceeded" },
-    ],
-    plagiarismPercentage: 3,
-  },
-]
+// Storage para submissions reales
+const mockSubmissions: Submission[] = []
 
 const mockAuditLogs: AuditLog[] = [
   {
@@ -135,16 +79,6 @@ const mockAuditLogs: AuditLog[] = [
     previousGrade: 85,
     newGrade: 88,
     reason: "Análisis de código mejorado, merece puntos adicionales",
-  },
-  {
-    id: "log2",
-    timestamp: "2024-12-13T10:15:00",
-    userId: "admin1",
-    userName: "Admin Sistema",
-    action: "Reporte de auditoría generado",
-    assignmentId: "1",
-    assignmentTitle: "Números Primos",
-    reason: "Auditoría anual de calificaciones",
   },
 ]
 
@@ -175,39 +109,113 @@ export async function getSubmissionsByStudent(studentId: string): Promise<Submis
   return mockSubmissions.filter((s) => s.studentId === studentId)
 }
 
+/**
+ * FUNCIÓN ACTUALIZADA: Ahora ejecuta código REAL usando el Execution Service
+ */
 export async function submitCode(
   assignmentId: string,
   studentId: string,
   code: string,
-  language: string,
+  language: string
 ): Promise<Submission> {
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  try {
+    // Obtener la asignación para los tests
+    const assignment = await getAssignmentDetails(assignmentId)
+    if (!assignment) {
+      throw new Error("Asignación no encontrada")
+    }
 
-  const newSubmission: Submission = {
-    id: Math.random().toString(36).substr(2, 9),
-    assignmentId,
-    studentId,
-    studentName: "Nuevo Estudiante",
-    code,
-    language: language as any,
-    submittedAt: new Date().toISOString(),
-    attemptNumber: 1,
-    status: Math.random() > 0.3 ? "passed" : "failed",
-    grade: Math.floor(Math.random() * 40 + 60),
-    testResults: [
-      {
-        testId: "t1",
-        testName: "Test 1",
-        passed: Math.random() > 0.2,
-        executionTime: Math.random() * 0.01,
-        message: Math.random() > 0.2 ? "Passed" : "Failed",
-      },
-    ],
-    plagiarismPercentage: Math.floor(Math.random() * 20),
+    // Calcular el número de intento
+    const studentSubmissions = mockSubmissions.filter(
+      (s) => s.assignmentId === assignmentId && s.studentId === studentId
+    )
+    const attemptNumber = studentSubmissions.length + 1
+
+    // Crear ID de submission único
+    const submissionId = mockSubmissions.length + 1
+
+    // Preparar tests para el execution service
+    const tests = assignment.tests.map((test) => ({
+      input: test.input,
+      expectedOutput: test.expectedOutput,
+    }))
+
+    // Ejecutar código usando el servicio real
+    console.log("Ejecutando código en Execution Service...")
+    const executionResult = await executeCode(
+      submissionId,
+      code,
+      language as "python" | "javascript" | "java" | "cpp",
+      tests
+    )
+
+    console.log("Resultado de ejecución:", executionResult)
+
+    // Mapear resultados
+    const testResults = mapExecutionResultsToTestResults(
+      executionResult,
+      assignment.tests.map((t) => t.id)
+    )
+
+    const grade = calculateGrade(executionResult.score)
+    const status = mapExecutionStatusToSubmissionStatus(
+      executionResult.status,
+      executionResult.passed_tests,
+      executionResult.total_tests
+    )
+
+    // Crear nueva submission
+    const newSubmission: Submission = {
+      id: `sub${submissionId}`,
+      assignmentId,
+      studentId,
+      studentName: "Estudiante",
+      code,
+      language: language as any,
+      submittedAt: new Date().toISOString(),
+      attemptNumber,
+      status,
+      grade,
+      testResults,
+      plagiarismPercentage: 0, // TODO: Implementar detección de plagio
+    }
+
+    // Guardar submission
+    mockSubmissions.push(newSubmission)
+
+    console.log("Submission guardada:", newSubmission)
+
+    return newSubmission
+  } catch (error) {
+    console.error("Error en submitCode:", error)
+
+    // Crear submission con error
+    const errorSubmission: Submission = {
+      id: Math.random().toString(36).substr(2, 9),
+      assignmentId,
+      studentId,
+      studentName: "Estudiante",
+      code,
+      language: language as any,
+      submittedAt: new Date().toISOString(),
+      attemptNumber: 1,
+      status: "failed",
+      grade: 0,
+      testResults: [
+        {
+          testId: "error",
+          testName: "Error de ejecución",
+          passed: false,
+          executionTime: 0,
+          message: error instanceof Error ? error.message : "Error desconocido al ejecutar el código",
+        },
+      ],
+      plagiarismPercentage: 0,
+    }
+
+    mockSubmissions.push(errorSubmission)
+    return errorSubmission
   }
-
-  mockSubmissions.push(newSubmission)
-  return newSubmission
 }
 
 export async function getSubmissionDetails(submissionId: string): Promise<Submission | null> {
@@ -262,15 +270,18 @@ export async function getAuditLogs(filters?: { year?: string; course?: string; a
 export async function getLmsExportData(filters?: { period?: string; course?: string }): Promise<LmsExportData[]> {
   await new Promise((resolve) => setTimeout(resolve, 400))
 
-  return mockSubmissions.map((sub) => ({
-    studentName: sub.studentName,
-    studentId: sub.studentId,
-    assignmentTitle: "Assignment Title",
-    assignmentId: sub.assignmentId,
-    grade: sub.grade,
-    status: sub.status,
-    submissionDate: sub.submittedAt,
-  }))
+  return mockSubmissions.map((sub) => {
+    const assignment = mockAssignments.find((a) => a.id === sub.assignmentId)
+    return {
+      studentName: sub.studentName,
+      studentId: sub.studentId,
+      assignmentTitle: assignment?.title || "Unknown",
+      assignmentId: sub.assignmentId,
+      grade: sub.grade,
+      status: sub.status,
+      submissionDate: sub.submittedAt,
+    }
+  })
 }
 
 export function generateCsvExport(data: LmsExportData[]): string {
